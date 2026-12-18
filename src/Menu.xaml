@@ -174,6 +174,7 @@
         <Button x:Name="Reset" ToolTip="恢复到 100%" Foreground="#AC4965" HorizontalAlignment="Right"
                 FontFamily="Segoe UI" FontWeight="SemiBold" Padding="7,6"/>
       </Grid>
+      <CheckBox x:Name="Gravity" Content="重力模式" ToolTip="松手后落到任务栏上方"/>
       <CheckBox x:Name="Pin" Content="始终置顶"/>
       <CheckBox x:Name="Pass" Content="鼠标穿透" ToolTip="双击托盘图标可恢复交互"/>
       <TextBlock x:Name="Hint" Margin="8,1,0,5" FontSize="11" Foreground="#9D536C">双击托盘图标可恢复交互</TextBlock>
@@ -185,6 +186,7 @@
             <TextBlock Margin="5,0,0,0">隐藏到托盘</TextBlock>
           </StackPanel>
         </Button>
+        <Button x:Name="OpenChat" Content="聊天" Foreground="#AC4965" Margin="38,0,0,0" HorizontalAlignment="Center"/>
         <Button x:Name="Quit" HorizontalAlignment="Right">
           <StackPanel Orientation="Horizontal">
             <Path Data="M10,2 L10,9 M5.8,4.7 A7,7 0 1 0 14.2,4.7"/>

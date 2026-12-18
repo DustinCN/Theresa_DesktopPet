@@ -1,6 +1,11 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,13 +32,28 @@ namespace Theresa
             try {
                 RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
                 new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+                Application.Current.DispatcherUnhandledException += delegate(object sender, DispatcherUnhandledExceptionEventArgs e) {
+                    PrintError(e.Exception);
+                    Environment.Exit(1);
+                };
                 Run();
+                Task.Run((Func<Task>)TestDownloads).GetAwaiter().GetResult();
                 TestWindow();
                 Console.WriteLine("All " + count + " checks passed.");
                 return 0;
             } catch (Exception e) {
-                Console.Error.WriteLine(e);
+                PrintError(e);
                 return 1;
+            }
+        }
+        static void PrintError(Exception e)
+        {
+            while (e != null) {
+                Console.Error.WriteLine(e.GetType().Name);
+                try { Console.Error.WriteLine(e.Message); } catch { }
+                try { Console.Error.WriteLine(e.StackTrace); } catch { }
+                e = e.InnerException;
             }
         }
 
@@ -66,7 +86,9 @@ namespace Theresa
                 pet.Advance(.04, false);
                 seen |= 1 << (int)pet.Frame;
             }
-            Check(pet.X < x && seen == ((1 << 4) | (1 << 5) | (1 << 10) | (1 << 11)), "four-step walk");
+            Check(pet.X < x && seen == (255 << (int)Sprite.Walk0), "eight-frame walk");
+            Check(x - pet.X < pet.Height * .45 && pet.LiftHeight == 0, "grounded stroll speed");
+            Render(view, "walk");
             pet.MoveTo(0, 1000, area);
             pet.Advance(.04, false);
             Check(!pet.Leftward && pet.X >= pet.Radius, "turn at edge");
@@ -103,6 +125,8 @@ namespace Theresa
             }
             Check(blinks > 0, "automatic blink");
             pet.SetZoom(100);
+            TestFall(pet, view, area);
+            TestChat(art, pet);
             var menu = new PetMenu(art, pet, true, false, true);
             var panel = (FrameworkElement)menu.Content;
             Render(panel, "menu");
@@ -117,6 +141,113 @@ namespace Theresa
             menu.SelectMode += delegate(Mode m) { selected = m; };
             ((RadioButton)panel.FindName("Walk")).RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
             Check(selected == Mode.Walk, "menu mode binding");
+        }
+
+        static void TestFall(Companion pet, PetView view, Rect area)
+        {
+            pet.Lift();
+            pet.MoveTo(1200, 215, area);
+            pet.Release();
+            pet.Advance(1, false);
+            Check(pet.Y == 215, "no gravity until enabled");
+            pet.SetGravity(true);
+            pet.Advance(.12, false);
+            double first = pet.Y - 215;
+            Check(pet.Frame == Sprite.Drop && first > 0 && pet.Voice != null, "begin fall");
+            pet.Advance(.12, false);
+            Check(pet.Y - 215 > first * 3, "accelerating fall");
+            pet.Lift();
+            double grabbed = pet.Y;
+            pet.Advance(.5, false);
+            Check(pet.Y == grabbed && pet.Frame == Sprite.Lifted, "catch in midair");
+            pet.Release();
+            pet.Advance(.4, false);
+            view.SetSize();
+            Render(view, "fall");
+            Check(pet.Frame == Sprite.Plunge, "fall animation");
+            pet.Advance(.6, false);
+            Check(pet.Frame == Sprite.Impact && pet.Y == area.Bottom - 1 && pet.Voice != null, "land above taskbar");
+            pet.Advance(.4, false);
+            Render(view, "impact");
+            Check(pet.Frame == Sprite.Dizzy, "high drop reaction");
+            pet.Advance(.8, false);
+            Check(pet.Frame == Sprite.Recover, "rubbing head");
+            pet.Advance(.6, false);
+            Check(pet.Frame == Sprite.Rise, "getting up");
+            pet.Advance(.3, false);
+            Check(pet.Frame == Sprite.Stand, "stand after fall");
+            pet.Lift();
+            pet.MoveTo(pet.X, area.Bottom - 35, area);
+            pet.Release();
+            pet.Advance(.4, false);
+            Check(pet.Pose == ActionPose.Landing && pet.LiftHeight == 0, "soft landing");
+            pet.SetGravity(false);
+        }
+
+        static void TestChat(Artwork art, Companion pet)
+        {
+            var dialogue = new Dialogue();
+            var a = dialogue.Story("还记得那片白花吗？");
+            Check(a.Contains("源石") && dialogue.Story("后来呢").Contains("找回来"), "story follow-up");
+            dialogue.Story("我叫小花");
+            Check(dialogue.Story("我叫什么").Contains("小花"), "session name");
+            dialogue.Remember("我想听个故事", "小阿米娅");
+            string body = LocalModel.RequestBody(dialogue, "后来呢？");
+            Check(body.Contains("特蕾西娅") && body.Contains("小阿米娅") && body.Contains("后来呢"), "persona and context");
+            Check(LocalModel.Delta("{\"choices\":[{\"delta\":{\"content\":\"博士\"}}]}") == "博士", "streaming decoder");
+            var chat = new ChatWindow(art);
+            chat.Place(pet);
+            var ui = (FrameworkElement)chat.Content;
+            ui.Width = chat.Width - 28;
+            ui.Height = chat.Height - 28;
+            ((Button)ui.FindName("Story")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)ui.FindName("Flowers")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(410);
+            var messages = (StackPanel)ui.FindName("Messages");
+            Check(messages.Children.Count == 3, "chat send and reply");
+            Render(ui, "chat");
+            ((Button)ui.FindName("Clear")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(messages.Children.Count == 1, "clear chat");
+            ((Button)ui.FindName("AI")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Render(ui, "install");
+            Check(LocalModel.Installed || ((Border)ui.FindName("InstallPanel")).Visibility == Visibility.Visible, "explicit AI opt-in");
+            chat.Close();
+            pet.MoveTo(1, 0, pet.Area);
+            var edgeMenu = new PetMenu(art, pet, true, false, true);
+            edgeMenu.Place(new Point(0, 0), pet.Area, false);
+            Check(edgeMenu.Left > pet.X && edgeMenu.Top >= pet.Area.Top, "mirror when left edge is blocked");
+            edgeMenu.Close();
+        }
+
+        sealed class LocalFixture : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                bool resume = request.Headers.Range != null;
+                var msg = new HttpResponseMessage(resume ? HttpStatusCode.PartialContent : HttpStatusCode.OK);
+                msg.Content = new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes(resume ? "bc" : "abc"));
+                if (resume) msg.Content.Headers.ContentRange = new ContentRangeHeaderValue(1, 2, 3);
+                return Task.FromResult(msg);
+            }
+        }
+
+        static async Task TestDownloads()
+        {
+            string target = Path.GetFullPath("build/" + Guid.NewGuid() + ".fixture");
+            string sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            var progress = new Progress<string>();
+            try {
+                using (var client = new HttpClient(new LocalFixture())) {
+                    File.WriteAllBytes(target + ".part", new byte[] { 97 });
+                    await LocalModel.Download(client, "https://example.invalid/", target, sha, 3, "test", progress, CancellationToken.None);
+                    Check(File.ReadAllText(target) == "abc", "resume a partial download and verify its digest");
+                    bool refused = false;
+                    try {
+                        await LocalModel.Download(client, "https://example.invalid/", target, "wrong", 3, "test", progress, CancellationToken.None);
+                    } catch (InvalidDataException) { refused = true; }
+                    Check(refused && !File.Exists(target + ".part") && File.ReadAllText(target) == "abc", "reject mismatched download");
+                }
+            } finally { File.Delete(target); File.Delete(target + ".part"); }
         }
 
         static void CheckGrounded(Companion pet, string name)
@@ -174,9 +305,31 @@ namespace Theresa
                 Check(WindowFromPoint(pt) != handle, "native transparent area click-through");
 
                 window.ShowMenu(false);
-                Wait(120);
+                Wait(230);
                 var menu = Application.Current.Windows.OfType<PetMenu>().Single();
-                Check(menu.IsVisible && menu.Top + menu.ActualHeight < view.Pet.Area.Bottom, "menu stays on screen");
+                Check(menu.IsVisible && menu.Top + menu.ActualHeight <= view.Pet.Area.Bottom + 1 &&
+                    menu.Left + menu.ActualWidth < view.Pet.X, "left arc stays on screen");
+                var arc = (FrameworkElement)menu.Content;
+                Render(arc, "arc");
+                ((Button)arc.FindName("Chat")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Wait(150);
+                var chat = Application.Current.Windows.OfType<ChatWindow>().Single();
+                Check(chat.IsVisible && chat.Left + chat.Width <= view.Pet.X, "open chat from arc");
+                ((Button)((FrameworkElement)chat.Content).FindName("Tired")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                chat.Close();
+                Wait(100);
+                Check(!Application.Current.Windows.OfType<ChatWindow>().Any(), "close chat during pending reply");
+                window.ShowMenu(false);
+                menu = Application.Current.Windows.OfType<PetMenu>().Single();
+                arc = (FrameworkElement)menu.Content;
+                ((Button)arc.FindName("ArcGravity")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(view.Pet.Gravity, "gravity button");
+                window.ShowMenu(false);
+                Wait(200);
+                menu = Application.Current.Windows.OfType<PetMenu>().Single();
+                arc = (FrameworkElement)menu.Content;
+                ((Button)arc.FindName("More")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Wait(80);
                 var panel = (FrameworkElement)menu.Content;
                 var pass = (CheckBox)panel.FindName("Pass");
                 pass.IsChecked = true;
@@ -199,6 +352,7 @@ namespace Theresa
                 window = new DesktopPet(prefs);
                 window.Show();
                 view = (PetView)window.Content;
+                Check(view.Pet.Gravity, "restore gravity preference");
                 Check(view.Pet.Zoom == 120 && !window.Topmost && Math.Abs(pos.X - view.Pet.X) < 1 &&
                     Math.Abs(pos.Y - view.Pet.Y) < 1, "restore size, pin, and position");
             } finally {

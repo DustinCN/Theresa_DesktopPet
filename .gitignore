@@ -1,2 +1,6 @@
 build/
 *.exe
+*.gguf
+*.part
+.env
+settings.txt

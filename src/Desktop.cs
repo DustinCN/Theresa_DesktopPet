@@ -14,7 +14,7 @@ using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("特蕾西娅")]
 [assembly: AssemblyProduct("特蕾西娅 · 桌面陪伴")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace Theresa
 {
@@ -58,6 +58,7 @@ namespace Theresa
         Companion pet;
         PetView view;
         PetMenu menu;
+        ChatWindow chat;
         Forms.NotifyIcon tray;
         Drawing.Icon trayIcon;
         double dpi, last;
@@ -144,6 +145,7 @@ namespace Theresa
                 if (disposed) return;
                 dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
                 pet.MoveTo(pet.X, pet.Y, AreaAt(new Point(pet.X, pet.Y)));
+                if (pet.Gravity) pet.SetGravity(true);
                 SyncWindow();
                 dirty = true;
             }));
@@ -174,14 +176,15 @@ namespace Theresa
             double now = clock.Elapsed.TotalSeconds;
             double dt = now - last;
             last = now;
-            double before = pet.X;
-            pet.Advance(dt, pressed || menu != null || IsMouseOver);
-            if (before != pet.X) {
-                UpdatePosition();
+            double before = pet.X, beforeY = pet.Y;
+            pet.Advance(dt, pressed || menu != null || IsMouseOver || (chat != null && chat.IsVisible));
+            if (before != pet.X || beforeY != pet.Y) {
+                if (beforeY != pet.Y) SyncWindow();
+                else UpdatePosition();
                 dirty = true;
             }
             view.InvalidateVisual();
-            double interval = pet.Walking || pet.Pose != ActionPose.None || pet.Voice != null ? 32 :
+            double interval = pet.Falling ? 15 : pet.Walking || pet.Pose != ActionPose.None || pet.Voice != null ? 32 :
                 pet.Asleep ? 80 : 65;
             if (timer.Interval.TotalMilliseconds != interval) timer.Interval = TimeSpan.FromMilliseconds(interval);
         }
@@ -214,6 +217,11 @@ namespace Theresa
             start = Pointer();
             origin = new Point(pet.X, pet.Y);
             pressed = CaptureMouse();
+            if (pressed && pet.Falling) {
+                pet.Lift();
+                Cursor = Cursors.SizeAll;
+                view.InvalidateVisual();
+            }
             e.Handled = true;
         }
 
@@ -238,6 +246,7 @@ namespace Theresa
             Cursor = Cursors.Hand;
             if (pet.Pose == ActionPose.Held) {
                 pet.Release();
+                SyncWindow();
                 dirty = true;
             }
         }
@@ -257,24 +266,52 @@ namespace Theresa
             if (menu == null) {
                 menu = new PetMenu(art, pet, Topmost, pass, IsVisible);
                 menu.ResizePet += ResizePet;
-                menu.SetPin += delegate(bool enabled) { Topmost = enabled; dirty = true; };
+                menu.SetPin += delegate(bool enabled) {
+                    Topmost = enabled;
+                    if (chat != null) chat.Topmost = enabled;
+                    dirty = true;
+                };
                 menu.SetPass += SetPass;
+                menu.SetGravity += delegate(bool enabled) {
+                    pet.SetGravity(enabled);
+                    if (!pet.Falling) pet.Say(enabled ? "把我举高些，再轻轻松手吧。" : "好，我会留在你放我的地方。", 2.7);
+                    dirty = true;
+                    SyncWindow();
+                    SavePosition();
+                };
+                menu.OpenChat += ShowChat;
                 menu.SelectMode += delegate(Mode mode) {
                     if (!IsVisible) ShowPet();
                     pet.Select(mode);
+                    SavePosition();
                 };
                 menu.ToggleVisible += delegate {
-                    if (IsVisible) { timer.Stop(); Hide(); SavePosition(); }
+                    if (IsVisible) { if (chat != null) chat.Close(); timer.Stop(); Hide(); SavePosition(); }
                     else Restore();
                 };
                 menu.Quit += Close;
                 menu.Closed += delegate { menu = null; SavePosition(); };
             }
             Point mouse = Pointer();
-            menu.Place(mouse, AreaAt(mouse), pet, fromTray);
+            menu.Place(mouse, fromTray ? AreaAt(mouse) : pet.Area, fromTray);
             menu.Show();
             menu.Activate();
             SetForegroundWindow(new WindowInteropHelper(menu).Handle);
+        }
+
+        void ShowChat()
+        {
+            if (!IsVisible) ShowPet();
+            if (pet.Mode == Mode.Sleep) pet.Select(Mode.Stay);
+            if (chat == null) {
+                chat = new ChatWindow(art);
+                chat.Closed += delegate { chat = null; };
+            }
+            chat.Place(pet);
+            chat.Topmost = Topmost;
+            chat.Show();
+            chat.Activate();
+            chat.FocusEditor();
         }
 
         void ShowPet()
@@ -302,12 +339,13 @@ namespace Theresa
                 if (!File.Exists(settingsFile)) return;
                 string[] values = File.ReadAllLines(settingsFile);
                 int x, y, zoom;
-                if (values.Length != 4 || !int.TryParse(values[0], out x) ||
+                if (values.Length < 4 || !int.TryParse(values[0], out x) ||
                     !int.TryParse(values[1], out y) || !int.TryParse(values[2], out zoom)) return;
                 var pt = new Point(x / dpi, y / dpi);
                 pet.SetZoom(zoom);
                 pet.MoveTo(pt.X, pt.Y, AreaAt(pt));
                 Topmost = values[3] != "0";
+                if (values.Length >= 5 && values[4] == "1") pet.SetGravity(true);
             } catch (IOException) { }
               catch (UnauthorizedAccessException) { }
         }
@@ -318,7 +356,7 @@ namespace Theresa
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsFile));
                 File.WriteAllLines(settingsFile, new string[] { Math.Round(pet.X * dpi).ToString(),
-                    Math.Round(pet.Y * dpi).ToString(), pet.Zoom.ToString(), Topmost ? "1" : "0" });
+                    Math.Round(pet.Y * dpi).ToString(), pet.Zoom.ToString(), Topmost ? "1" : "0", pet.Gravity ? "1" : "0" });
                 dirty = false;
             } catch (IOException) { }
               catch (UnauthorizedAccessException) { }
@@ -328,6 +366,7 @@ namespace Theresa
         {
             disposed = true;
             timer.Stop();
+            if (chat != null) chat.Close();
             if (menu != null) menu.Close();
             if (tray != null) { tray.Visible = false; tray.Dispose(); trayIcon.Dispose(); }
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= ScreensChanged;

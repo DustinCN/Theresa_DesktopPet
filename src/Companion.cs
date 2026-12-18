@@ -4,11 +4,13 @@ using System.Windows;
 namespace Theresa
 {
     enum Mode { Stay, Walk, Sleep }
-    enum ActionPose { None, Greeting, Talk, Pat, Held, Landing, Waking, Drowsy }
+    enum ActionPose { None, Greeting, Talk, Pat, Held, Landing, Waking, Drowsy, Falling, Tumble }
     enum Sprite
     {
         Stand, Happy, Wink, Sleep, StepA, PassA,
-        Blink, Lifted, Wave, Awake, StepB, PassB
+        Blink, Lifted, Wave, Awake, StepB, PassB,
+        Drop, Plunge, Impact, Dizzy, Recover, Rise,
+        Walk0, Walk1, Walk2, Walk3, Walk4, Walk5, Walk6, Walk7
     }
 
     // All positions are device-independent screen coordinates. The anchor is
@@ -17,7 +19,11 @@ namespace Theresa
     {
         public const int MinZoom = 60, MaxZoom = 160;
         public const double BaseHeight = 184;
-        static readonly Sprite[] Steps = { Sprite.StepA, Sprite.PassB, Sprite.StepB, Sprite.PassA };
+        const double G = 1870; // Screen units per second squared.
+        static readonly string[] Landings = {
+            "唔……博士，下次接住我，好吗？", "没事。帮我看看，角还好吗？",
+            "哎呀……裙摆又得重新熨了。", "博士，借我一只手。"
+        };
         static readonly string[] Pats = {
             "唔……再摸一下？", "呵呵，好痒呀。", "博士的手，好暖和。",
             "这次换我摸摸你的头吧。", "嗯，我很喜欢。"
@@ -29,7 +35,11 @@ namespace Theresa
         };
         readonly Random random = new Random();
         double actionStart, actionEnd, blinkStart, nextWave, voiceStart, voiceEnd;
-        double stride;
+        double stride, fallSpeed, dropDistance;
+        int landingIndex;
+        public bool Gravity { get; private set; }
+        public bool Falling { get { return Pose == ActionPose.Falling; } }
+        public double Floor { get { return Area.Bottom - (Gravity ? 1 : 5); } }
         int patIndex, lineIndex;
         public int Zoom { get; private set; }
         public double X, Y;
@@ -70,7 +80,7 @@ namespace Theresa
         {
             Area = area;
             X = Limit(x, area.Left + Radius, area.Right - Radius);
-            Y = Limit(y, area.Top + Height + 9, area.Bottom - 5);
+            Y = Limit(y, area.Top + Height + 9, Floor);
         }
 
         public void SetZoom(int zoom)
@@ -102,6 +112,7 @@ namespace Theresa
 
         public void Welcome(int hour)
         {
+            if (Falling || Pose == ActionPose.Held) return;
             React(ActionPose.Greeting, 1.9);
             Say(hour < 5 ? "博士，还没睡吗？" :
                 hour < 11 ? "早安，博士。今天也一起吧。" :
@@ -112,6 +123,7 @@ namespace Theresa
 
         public void Select(Mode mode)
         {
+            if (Falling) { Mode = mode; return; }
             bool waking = Mode == Mode.Sleep;
             Mode = mode;
             stride = 0;
@@ -133,6 +145,7 @@ namespace Theresa
 
         public void Touch(bool head)
         {
+            if (Falling) return;
             if (Mode == Mode.Sleep) {
                 Select(Mode.Stay);
             } else if (head) {
@@ -156,7 +169,53 @@ namespace Theresa
         {
             if (Pose != ActionPose.Held) return;
             if (Mode == Mode.Walk) Mode = Mode.Stay;
+            if (Gravity) {
+                StartFall();
+                return;
+            }
             React(Mode == Mode.Sleep ? ActionPose.Drowsy : ActionPose.Landing, .5);
+        }
+
+        public void SetGravity(bool enabled)
+        {
+            Gravity = enabled;
+            if (Pose == ActionPose.Held) return;
+            if (enabled) StartFall();
+            else {
+                if (Falling) React(ActionPose.None, 0);
+                MoveTo(X, Y, Area);
+            }
+        }
+
+        void StartFall()
+        {
+            dropDistance = Math.Max(0, Floor - Y);
+            fallSpeed = 0;
+            if (dropDistance < 12) {
+                Y = Floor;
+                React(ActionPose.None, 0);
+                return;
+            }
+            React(ActionPose.Falling, double.PositiveInfinity);
+            if (dropDistance > Height) Say("欸……博士？", .72);
+        }
+
+        void Fall(double dt)
+        {
+            Y += fallSpeed * dt + G * dt * dt / 2;
+            fallSpeed += G * dt;
+            if (Y < Floor) return;
+            Y = Floor;
+            if (dropDistance < Height * .48) {
+                React(ActionPose.Landing, .36);
+                return;
+            }
+            Mode = Mode.Stay;
+            React(ActionPose.Tumble, 1.98);
+            if (dropDistance >= Height * 1.25) {
+                Say(Landings[landingIndex], 3.2);
+                landingIndex = (landingIndex + 1) % Landings.Length;
+            } else Say("呼……站稳了。", 2.5);
         }
 
         public void Advance(double elapsed, bool pauseWalk)
@@ -164,6 +223,7 @@ namespace Theresa
             Time += elapsed;
             if (Pose != ActionPose.None && Time >= actionEnd) Pose = ActionPose.None;
             if (Time >= voiceEnd) Voice = null;
+            if (Falling) { Fall(elapsed); return; }
             if (Time >= blinkStart + .15) blinkStart = Time + 2.6 + random.NextDouble() * 3.9;
             if (Mode == Mode.Stay && Pose == ActionPose.None && Time >= nextWave)
                 React(ActionPose.Greeting, 1.3);
@@ -171,8 +231,8 @@ namespace Theresa
             if (!Walking || pauseWalk) return;
             // Don't teleport on resume after system sleep or a busy desktop.
             double dt = Math.Min(elapsed, .08);
-            stride = (stride + dt / .72) % 1;
-            double dx = dt * Height * .29;
+            stride = (stride + dt / 1.32) % 1;
+            double dx = dt * Height * .18;
             double next = X + (Leftward ? -dx : dx);
             if (next <= Area.Left + Radius) Leftward = false;
             if (next >= Area.Right - Radius) Leftward = true;
@@ -183,6 +243,11 @@ namespace Theresa
         {
             get {
                 switch (Pose) {
+                    case ActionPose.Falling: return fallSpeed < 540 ? Sprite.Drop : Sprite.Plunge;
+                    case ActionPose.Tumble:
+                        if (Age < .18) return Sprite.Impact;
+                        if (Age < .85 && dropDistance >= Height * 1.25) return Sprite.Dizzy;
+                        return Age < 1.65 ? Sprite.Recover : Sprite.Rise;
                     case ActionPose.Pat: return Sprite.Happy;
                     case ActionPose.Held: return Sprite.Lifted;
                     case ActionPose.Landing: return Sprite.Blink;
@@ -193,7 +258,7 @@ namespace Theresa
                         return (int)(Age / .30) % 2 == 0 ? Sprite.Wave : Sprite.Wink;
                 }
                 if (Mode == Mode.Sleep) return Sprite.Sleep;
-                if (Walking) return Steps[(int)(stride * 4)];
+                if (Walking) return Sprite.Walk0 + (int)(stride * 8);
                 return Blinking ? Sprite.Blink : Sprite.Stand;
             }
         }
@@ -204,7 +269,7 @@ namespace Theresa
         {
             get {
                 if (Pose == ActionPose.Held) return Height * .035;
-                if (Walking) return Height * .026 * Math.Pow(Math.Sin(stride * 2 * Math.PI), 2);
+                if (Walking || Gravity) return 0;
                 if (Pose == ActionPose.Greeting || Pose == ActionPose.Landing) {
                     double phase = Age / .39;
                     double amount = Pose == ActionPose.Landing ? .022 : .044;
@@ -221,7 +286,9 @@ namespace Theresa
                 if (Pose == ActionPose.Held) return 5.5 * Math.Sin(8 * Age);
                 if (Pose == ActionPose.Pat) return -4 * Math.Sin(Age * 5);
                 if (Pose == ActionPose.Greeting || Pose == ActionPose.Talk) return 2.5 * Math.Sin(Age * 6);
-                if (Walking) return 1.7 * Math.Cos(stride * Math.PI * 2);
+                if (Falling) return 3 * Math.Sin(Age * 9);
+                if (Pose == ActionPose.Tumble) return Age < .2 ? 0 : 4 * Math.Sin(Age * 10) * Math.Exp(-1.6 * Age);
+                if (Walking) return .52 * Math.Cos(stride * Math.PI * 2);
                 return .72 * Math.Sin(Time * (Asleep ? 1.3 : 1.65));
             }
         }

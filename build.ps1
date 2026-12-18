@@ -54,8 +54,11 @@ $options = @('/nologo','/noconfig','/nostdlib+','/optimize+','/codepage:65001',
     '/win32manifest:src\app.manifest','/win32icon:build\pet.ico',
     '/resource:assets\theresa.png,theresa.png',
     '/resource:assets\theresa-motion.png,theresa-motion.png',
+    '/resource:assets\walk.png,walk.png','/resource:assets\fall.png,fall.png',
+    '/resource:src\Arc.xaml,Arc.xaml','/resource:src\Chat.xaml,Chat.xaml',
     '/resource:src\Menu.xaml,Menu.xaml')
 foreach ($ref in 'mscorlib','System','System.Core','System.Xml','System.Xaml','System.Drawing',
+                 'System.Net.Http','System.IO.Compression','System.IO.Compression.FileSystem','System.Web.Extensions',
                  'System.Windows.Forms','WPF\WindowsBase','WPF\PresentationFramework','WPF\PresentationCore') {
     $options += "/reference:$framework\$ref.dll"
 }

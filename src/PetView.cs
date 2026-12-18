@@ -10,11 +10,13 @@ namespace Theresa
 {
     sealed class Artwork
     {
-        public readonly BitmapSource[] Frames = new BitmapSource[12];
+        public readonly BitmapSource[] Frames = new BitmapSource[26];
         public readonly BitmapSource Portrait;
         // Horizontal center and baseline of the artwork within each square.
-        public static readonly int[] Center = { 269, 255, 251, 260, 251, 242, 269, 255, 251, 260, 251, 242 };
-        public static readonly int[] Feet = { 500, 499, 499, 485, 478, 481, 500, 469, 499, 485, 476, 479 };
+        public static readonly int[] Center = { 269, 255, 251, 260, 251, 242, 269, 255, 251, 260, 251, 242,
+            267, 250, 252, 263, 266, 261, 247, 247, 247, 247, 247, 247, 247, 247 };
+        public static readonly int[] Feet = { 500, 499, 499, 485, 478, 481, 500, 469, 499, 485, 476, 479,
+            485, 477, 499, 484, 483, 475, 413, 413, 413, 413, 413, 413, 413, 413 };
 
         public static Stream Resource(string name)
         {
@@ -25,27 +27,31 @@ namespace Theresa
         {
             LoadSheet("theresa.png", 0);
             LoadSheet("theresa-motion.png", 6);
+            LoadSheet("fall.png", 12);
+            LoadSheet("walk.png", 18, 4);
             Portrait = new CroppedBitmap(Frames[(int)Sprite.Happy], new Int32Rect(65, 8, 382, 382));
             Portrait.Freeze();
         }
 
-        void LoadSheet(string name, int first)
+        void LoadSheet(string name, int first, int cols = 3)
         {
             BitmapSource sheet;
             using (Stream stream = Resource(name)) {
                 sheet = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
             }
-            if (sheet.PixelWidth != 1536 || sheet.PixelHeight != 1024)
+            int side = sheet.PixelWidth / cols;
+            if (side != (cols == 3 ? 512 : 443) || sheet.PixelHeight / 2 != side)
                 throw new InvalidDataException(name);
             sheet = new FormatConvertedBitmap(sheet, PixelFormats.Bgra32, null, 0);
-            byte[] pixels = new byte[512 * 512 * 4];
-            for (int i = 0; i < 6; ++i) {
-                sheet.CopyPixels(new Int32Rect(i % 3 * 512, i / 3 * 512, 512, 512), pixels, 2048, 0);
+            byte[] pixels = new byte[side * side * 4];
+            for (int i = 0; i < cols * 2; ++i) {
+                int x = i % cols * sheet.PixelWidth / cols, y = i / cols * sheet.PixelHeight / 2;
+                sheet.CopyPixels(new Int32Rect(x, y, side, side), pixels, side * 4, 0);
                 // Almost invisible background pixels can otherwise intercept clicks
                 // through the Windows layered window. Preserve edge antialiasing.
                 for (int a = 3; a < pixels.Length; a += 4)
                     if (pixels[a] < 16) pixels[a] = 0;
-                var image = BitmapSource.Create(512, 512, 96, 96, PixelFormats.Bgra32, null, pixels, 2048);
+                var image = BitmapSource.Create(side, side, 96, 96, PixelFormats.Bgra32, null, pixels, side * 4);
                 var cached = new FormatConvertedBitmap(image, PixelFormats.Pbgra32, null, 0);
                 Frames[first + i] = new CachedBitmap(cached, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
                 Frames[first + i].Freeze();
@@ -113,11 +119,11 @@ namespace Theresa
         protected override void OnRender(DrawingContext dc)
         {
             double h = Pet.Height;
-            double scale = h / 490;
+            double scale = h / (Pet.Walking ? 405 : 490);
             double x = AnchorX, y = AnchorY;
             int frame = (int)Pet.Frame;
             double lift = Pet.LiftHeight;
-            if (Pet.Pose != ActionPose.Held) {
+            if (Pet.Pose != ActionPose.Held && !Pet.Falling) {
                 dc.PushOpacity(1 - lift / h * 5);
                 dc.DrawEllipse(Ground, null, new Point(x, y - 1), h * (Pet.Asleep ? .48 : .36), h * .037);
                 dc.Pop();
@@ -125,13 +131,27 @@ namespace Theresa
             dc.PushTransform(new TranslateTransform(x, y - lift));
             dc.PushTransform(new RotateTransform(Pet.Tilt, 0, -h * .42));
             dc.PushTransform(new ScaleTransform(Pet.Walking && Pet.Leftward ? -scale : scale, scale));
-            dc.DrawImage(art.Frames[frame], new Rect(-Artwork.Center[frame], -Artwork.Feet[frame], 512, 512));
+            var image = art.Frames[frame];
+            dc.DrawImage(image, new Rect(-Artwork.Center[frame], -Artwork.Feet[frame], image.PixelWidth, image.PixelHeight));
             dc.Pop();
             dc.Pop();
             dc.Pop();
 
             if (Pet.Pose == ActionPose.Pat) DrawHearts(dc, x, y, h);
             if (Pet.Asleep) DrawSleep(dc, x, y, h);
+            if (Pet.Pose == ActionPose.Tumble && Pet.Age < .68) {
+                double t = Pet.Age / .68;
+                dc.PushOpacity(1 - t * t);
+                for (int i = 0; i < 6; i++) {
+                    double dx = (i % 2 == 0 ? -1 : 1) * (.32 + (.17 + i * .019) * t);
+                    double dy = .1 + (.42 + .23 * (i % 3)) * t * (1 - t);
+                    dc.PushTransform(new TranslateTransform(x + dx * h, y - dy * h));
+                    dc.PushTransform(new RotateTransform(t * 140 + 25 * i));
+                    dc.DrawGeometry(i % 3 == 0 ? Rose : Golden, Outline, Star);
+                    dc.Pop(); dc.Pop();
+                }
+                dc.Pop();
+            }
             if (Pet.Voice != null && Pet.VoiceOpacity > 0) DrawBubble(dc, x, y, h);
         }
 

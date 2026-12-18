@@ -1,11 +1,15 @@
 # 特蕾西娅动作图集
 
-两张透明 PNG 均由内置 image_gen 生成。第一张以用户提供的头像为参考，第二张在第一张的基础上补足动作。每格为 512 × 512 像素，程序按行读取。
+四张透明 PNG 均由内置 image_gen 生成。第一张以用户提供的头像为参考，其他三张延续第一张的角色设计。程序按行读取动作帧。前三张每行 3 格，每格 512 × 512 像素。散步图集为 1774 × 887 像素，每行 4 格，按比例计算各格起点。
 
 | 图集 | 上排 | 下排 |
 | --- | --- | --- |
 | theresa.png | 待机、摸头、眨眼挥手 | 入睡、迈步 A、收步 A |
 | theresa-motion.png | 闭眼、被拎起、挥手 | 醒来、迈步 B、收步 B |
+| [fall.png](fall.png) | 下落、加速、摔坐 | 眩晕、揉头、起身 |
+| [walk.png](walk.png) | 慢走第 1 至 4 帧 | 慢走第 5 至 8 帧 |
+
+v1.1 起，散步使用独立的 8 帧图集。前两张中的早期步行动作已停用。
 
 ## 第一张的提示词
 
@@ -32,3 +36,15 @@ Bottom left: sitting in EXACT same position hugging the pink heart, slightly rai
 Bottom middle: continue walking RIGHT as before. Put the OTHER leg in front in a big stride towards screen right, with the nearer arm now swung forward to the RIGHT like the arm in bottom right in Image 1. Keep head and hair and face looking to the right.
 Bottom right: continue walking RIGHT. feet close together in a passing step, but swing the nearer arm BACK to the left like bottom middle in Image 1. Keep head and hair and face looking to the right.
 No new elements. No type, labels, grid, borders, shadows, text, floor or background. Preserve genuine alpha transparency, perfectly isolated sprites with fully opaque interiors. Keep transparent padding on all edges.
+
+## 摔落与起身的提示词
+
+Use case: precise-object-edit. Image 1 is the existing character and style. Please turn it into a SINGLE six-frame transparent game SPRITE ATLAS of the SAME adorable chibi Theresa accidentally dropping gently onto her bottom and getting up. Keep 3 columns, 2 rows of equal square cells with exact same position as image 1. 1536x1024 landscape. Transparent PNG. NO grid lines or labels, no text. New poses in a clear progression from midair to landing to recovery. Front view. Same cute huge head, spiky gloss black horns, little black hair diamond, fluffy blush pink long hair, expressive pink eyes, high black collar, capelet, gold diamond clasp, white pleated dress, tiny black boots, same crisp dark ink. Maintain exactly the same scale of heads in every cell. No exposed underwear, modest dress.
+Top left: begins falling feet first vertically, open surprised pink eyes, tiny o mouth, arms thrown up, boots both dangling. Top middle: falling faster, squeezed shut eyes small ah mouth, long hair and scarf flying upwards, arms up, legs slightly forward. Top right: landing in a little seated plop, legs out front, squeezed shut eyes with cute > < shape, hair spread in two fans on floor, palms hit ground. Bottom left: seated on bottom, two boots in front, looking dazed with little spiral eyes, hands bracing floor, long hair settled in folds. Bottom middle: sitting, rubbing top of head with one hand, one eye open, smiling sheepishly. Bottom right: in a low crouch pushing herself upright, smiling.
+All motion gentle and comical, completely unhurt. Each entire character centered individually in its cell with feet a small distance above bottom edge of that cell, same head sizes, leave clear padding around all sprites. No character touches another, no clipping. No white sticker rim, no shadows, no floor, no impact lines, no visual effects outside sprite, no extra props, no speech bubbles, no text. Transparent background, keep all costume and skin fully opaque.
+
+## 散步的提示词
+
+Use case: precise-object-edit. One 4x2 transparent PNG animation SPRITE SHEET. Image 1 is existing character asset. Same chibi Theresa as reference. Replace the entire layout with a perfectly regular wide 2:1 GRID OF FOUR COLUMNS AND TWO ROWS, 8 equal square cells. NO gridlines, markings or text. Each centered at 12.5%, 37.5%, 62.5%, 87.5% across and 25% and 75% down. Use maximum resolution.
+Draw eight consecutive keyframes of ONE RELAXED SLOW STROLL LOOP to the RIGHT. Every single frame is three-quarter side view facing right as in the bottom right of image 1 but much slower and smaller steps, UPRIGHT, peaceful little closed smile, both rose eyes open, long pink hair falling gently, shoulders down, arms hanging almost straight down at her SIDES with a tiny natural swing by her hips. Feet nearly together, boots take small careful steps. No running, no energetic poses, never have both feet airborne, no pumping fists or leaning. Both feet stay beneath the skirt. Same head in all cells, same horizontal position and baseline. Top row frames 1-4: near leg slightly forward heel touch, down stance, passing with boots adjacent and back heel lifted, lifting other foot forward. Bottom row frames 5-8: far leg forward heel touch, down stance, opposite passing pose and near foot lifting to advance. Opposite arms and alternating legs between rows.
+Maintain exactly the same adorable style and proportions, identical black diamond hairpiece, black horns, highlights, soft pink locks, charcoal mantle and high scarf, gold clasp, pleated white skirt, black ankle boots. Crisp dark outlines. Delicate cel shading. Full body. No clipping. Feet on same baseline, same scale 90% of each cell height. Even transparent padding around each sprite. Isolated on real transparency, opaque costume, no floor, shadow, sparkles, words, background, stickers or white edges.
