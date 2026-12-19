@@ -129,7 +129,7 @@ namespace Theresa
             TestFall(pet, view, area);
             TestChat(art, pet);
             TestStartup(art, pet);
-            TestMenuFit(art);
+            TestMenuFit();
             var menu = new PetMenu(art, pet, true, false, true);
             var panel = (FrameworkElement)menu.Content;
             Render(panel, "menu");
@@ -181,31 +181,42 @@ namespace Theresa
             }
         }
 
-        static void TestMenuFit(Artwork art)
+        static void TestMenuFit()
         {
-            var area = new Rect(-640, 100, 640, 440);
-            var pet = new Companion(area, Companion.MaxZoom);
-            var menu = new PetMenu(art, pet, true, false, true);
-            foreach (double x in new double[] { area.Left, area.Left + area.Width / 2, area.Right })
-            foreach (double y in new double[] { area.Top, area.Bottom }) {
-                pet.MoveTo(x, y, area);
-                var feet = new Point(pet.X, pet.Y);
-                menu.Place(new Point(pet.X, pet.Y), area, false);
-                var arc = (Canvas)menu.Content;
-                arc.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                Check(menu.Left >= area.Left && menu.Top >= area.Top &&
-                    menu.Left + arc.DesiredSize.Width <= area.Right + .01 &&
-                    menu.Top + arc.DesiredSize.Height <= area.Bottom + .01 &&
-                    Math.Abs(menu.RingPetHeight / Companion.BaseHeight - arc.DesiredSize.Width / arc.Width) < .001 &&
-                    pet.Zoom == Companion.MaxZoom && feet == new Point(pet.X, pet.Y),
-                    "ring and pet fit narrow monitor at " + x + "," + y + " without changing preferences");
+            foreach (var area in new[] { new Rect(-640, 100, 640, 440), new Rect(80, -1080, 1920, 1080) })
+            foreach (int zoom in new[] { 60, 100, 160 }) {
+                var pet = new Companion(area, zoom);
+                int checkedPositions = 0;
+                for (int x = 0; x <= 10; ++x)
+                for (int y = 0; y <= 10; ++y) {
+                    pet.MoveTo(area.Left + x * area.Width / 10, area.Top + y * area.Height / 10, area);
+                    var feet = new Point(pet.X, pet.Y);
+                    var center = new Point(pet.X, pet.Y - pet.Height / 2);
+                    var layout = new MenuOrbit(pet, 5);
+                    var points = new Point[5];
+                    double factor = layout.ButtonScale * layout.Scale;
+                    for (int i = 0; i < points.Length; i++) {
+                        var p = points[i] = layout.Bounds.TopLeft + (Vector)layout.At(i) * layout.Scale;
+                        double pad = 38 * factor;
+                        if (!area.Contains(new Rect(p.X - pad, p.Y - pad, 2 * pad, 2 * pad)) ||
+                            (p - center).Length < pet.Height * .75)
+                            throw new Exception("menu clipped or covering pet at " + feet + " zoom " + zoom);
+                        for (int j = 0; j < i; ++j)
+                            if ((p - points[j]).Length < 72 * factor)
+                                throw new Exception("buttons overlap at " + feet + " zoom " + zoom);
+                    }
+                    if (area.Width > 1000 && x == 5) {
+                        if (y == 5 && (!layout.FullCircle || points[2].Y >= center.Y))
+                            throw new Exception("full circle in open space");
+                        if ((y == 0 && points[2].Y <= center.Y) || (y == 10 && points[2].Y >= center.Y))
+                            throw new Exception("menu should open away from horizontal edge");
+                    }
+                    if (feet != new Point(pet.X, pet.Y) || pet.Zoom != zoom)
+                        throw new Exception("arranging the menu changed the pet");
+                    checkedPositions++;
+                }
+                Check(checkedPositions == 121, "menu grid including all edges and corners at " + zoom + "% on " + area);
             }
-            area = new Rect(-1920, 0, 1920, 1080);
-            pet.MoveTo(-1000, 700, area);
-            menu.Place(new Point(pet.X, pet.Y), area, false);
-            Check((menu.RingCenter - new Point(pet.X, pet.Y - pet.Height / 2)).Length < .01,
-                "pet stays in place when there is room around her");
-            menu.Close();
         }
 
         static void TestFall(Companion pet, PetView view, Rect area)
@@ -363,22 +374,27 @@ namespace Theresa
         static void CheckRing(DesktopPet window, PetMenu menu, PetView view)
         {
             var arc = (Canvas)menu.Content;
-            var center = arc.PointToScreen(new Point(arc.Width / 2, arc.Height / 2));
             var sprite = view.PointToScreen(new Point(view.AnchorX, view.AnchorY - view.Pet.Height / 2));
-            Check((sprite - center).Length < 2 && WindowFromPoint(new System.Drawing.Point((int)center.X, (int)center.Y)) ==
-                new WindowInteropHelper(window).Handle, "pet centered and clickable at " + view.Pet.Zoom + "%");
-            double radius = 0;
-            string[] names = { "Chat", "ArcSleep", "More", "ArcGravity", "ArcWalk" };
+            double dpi = VisualTreeHelper.GetDpi(window).DpiScaleX;
+            var anchor = new Point(view.Pet.X * dpi, (view.Pet.Y - view.Pet.Height / 2) * dpi);
+            Check((sprite - anchor).Length < 2 && WindowFromPoint(new System.Drawing.Point((int)sprite.X, (int)sprite.Y)) ==
+                new WindowInteropHelper(window).Handle, "pet stationary and clickable at " + view.Pet.Zoom + "%");
+            double spacing = 0;
+            Point previous = new Point();
+            double gravityX = 0;
+            string[] names = { "ArcGravity", "ArcWalk", "Chat", "ArcSleep", "More" };
             for (int i = 0; i < names.Length; i++) {
                 var button = (Button)arc.FindName(names[i]);
                 Point pt = button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2));
-                if (i == 0) radius = (pt - center).Length;
-                double angle = i * Math.PI * 2 / names.Length;
-                Vector expected = new Vector(Math.Sin(angle), -Math.Cos(angle)) * radius;
-                Check((pt - center - expected).Length < 2 &&
+                if (i == 0) gravityX = pt.X;
+                if (i == 1) spacing = (pt - previous).Length;
+                Check(Math.Abs((pt - anchor).Length - 144 * view.Pet.Zoom / 100.0 * dpi) < 2 &&
+                    (i < 2 || Math.Abs((pt - previous).Length - spacing) < 2) &&
                     WindowFromPoint(new System.Drawing.Point((int)pt.X, (int)pt.Y)) == new WindowInteropHelper(menu).Handle,
                     names[i] + " evenly spaced and clickable at " + view.Pet.Zoom + "%");
+                previous = pt;
             }
+            Check(gravityX <= previous.X + 1, "gravity and settings stay in left-to-right order");
         }
 
         static void CheckLiveZoom(DesktopPet window, PetMenu menu, PetView view)
@@ -400,9 +416,10 @@ namespace Theresa
                 }
                 Wait(150);
                 var area = view.Pet.Area;
-                double scale = Math.Min(percent / 100.0, Math.Min(area.Width / arc.Width, area.Height / arc.Height));
+                double scale = percent / 100.0;
                 Check(Math.Abs(menu.ActualHeight - arc.Height * scale) < 1 &&
                     Math.Abs(menu.ActualWidth - arc.Width * scale) < 1 &&
+                    menu.Left >= area.Left - 1 && menu.Top >= area.Top - 1 &&
                     menu.Left + menu.ActualWidth <= area.Right + 1 && menu.Top + menu.ActualHeight <= area.Bottom + 1,
                     "live ring size and bounds at " + percent + "%");
                 CheckRing(window, menu, view);
@@ -417,6 +434,29 @@ namespace Theresa
             wait.Tick += delegate { wait.Stop(); frame.Continue = false; };
             wait.Start();
             Dispatcher.PushFrame(frame);
+        }
+
+        static void TestPinnedPosition(string prefs, double dpi, double x, double y, int zoom, string name)
+        {
+            File.WriteAllLines(prefs, new[] { Math.Round(x * dpi).ToString(), Math.Round(y * dpi).ToString(),
+                zoom.ToString(), "1", "0" });
+            var window = new DesktopPet(prefs);
+            try {
+                window.Show();
+                var view = (PetView)window.Content;
+                var origin = new Point(window.Left, window.Top);
+                bool moved = false;
+                window.LocationChanged += delegate { moved = true; };
+                window.ShowMenu(false);
+                Wait(420);
+                var menu = Application.Current.Windows.OfType<PetMenu>().Single();
+                CheckRing(window, menu, view);
+                RenderRing(window, menu, view, "arc-" + name);
+                menu.Close();
+                Wait(50);
+                Check(!moved && origin == new Point(window.Left, window.Top) && view.Pet.Zoom == zoom,
+                    "no movement during menu open and close at " + name);
+            } finally { window.Close(); }
         }
 
         static void TestWindow()
@@ -443,12 +483,13 @@ namespace Theresa
                 var menu = Application.Current.Windows.OfType<PetMenu>().Single();
                 Check(menu.IsVisible && menu.Top + menu.ActualHeight <= view.Pet.Area.Bottom + 1 &&
                     menu.Left + menu.ActualWidth <= view.Pet.Area.Right + 1 &&
-                    feet == new Point(view.Pet.X, view.Pet.Y), "opening the ring preserves desktop position");
+                    feet == new Point(view.Pet.X, view.Pet.Y) && origin == new Point(window.Left, window.Top),
+                    "opening the menu preserves both window and pet coordinates");
                 CheckRing(window, menu, view);
                 menu.Close();
                 Wait(80);
-                Check(view.RingHeight == 0 && (new Point(window.Left, window.Top) - origin).Length < 1,
-                    "closing ring restores the visible pet");
+                Check(!view.MenuOpen && new Point(window.Left, window.Top) == origin,
+                    "closing the menu does not move the pet");
                 window.ShowMenu(false);
                 Wait(420);
                 menu = Application.Current.Windows.OfType<PetMenu>().Single();
@@ -457,7 +498,7 @@ namespace Theresa
                 ((Button)arc.FindName("Chat")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Wait(150);
                 var chat = Application.Current.Windows.OfType<ChatWindow>().Single();
-                Check(chat.IsVisible && chat.Left + chat.Width <= view.Pet.X && view.RingHeight == 0, "open chat from ring");
+                Check(chat.IsVisible && chat.Left + chat.Width <= view.Pet.X && !view.MenuOpen, "open chat from ring");
                 ((Button)((FrameworkElement)chat.Content).FindName("Tired")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 chat.Close();
                 Wait(100);
@@ -477,7 +518,7 @@ namespace Theresa
                     RoutedEvent = UIElement.MouseRightButtonUpEvent
                 });
                 Wait(100);
-                Check(view.RingHeight == 0 && view.Pet.Y > airborneY, "right-clicking again dismisses ring and resumes fall");
+                Check(!view.MenuOpen && view.Pet.Y > airborneY, "right-clicking again dismisses ring and resumes fall");
                 Wait(1100);
                 Check(view.Pet.Y == view.Pet.Floor, "resumed fall reaches the taskbar");
                 window.ShowMenu(false);
@@ -486,8 +527,8 @@ namespace Theresa
                 arc = (FrameworkElement)menu.Content;
                 ((Button)arc.FindName("More")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Wait(80);
-                Check(view.RingHeight == 0 && Math.Abs(window.Top + view.AnchorY - view.Pet.Floor) < 1,
-                    "opening settings restores the pet above the taskbar");
+                Check(!view.MenuOpen && Math.Abs(window.Top + view.AnchorY - view.Pet.Floor) < 1,
+                    "opening settings keeps the pet above the taskbar");
                 var panel = (FrameworkElement)menu.Content;
                 var pass = (CheckBox)panel.FindName("Pass");
                 pass.IsChecked = true;
@@ -513,6 +554,14 @@ namespace Theresa
                 Check(view.Pet.Gravity, "restore gravity preference");
                 Check(view.Pet.Zoom == 120 && !window.Topmost && Math.Abs(pos.X - view.Pet.X) < 1 &&
                     Math.Abs(pos.Y - view.Pet.Y) < 1, "restore size, pin, and position");
+                var area = view.Pet.Area;
+                double dpi = VisualTreeHelper.GetDpi(window).DpiScaleX;
+                double middle = area.Left + area.Width / 2;
+                window.Close();
+                TestPinnedPosition(prefs, dpi, middle, area.Bottom - 1, 100, "bottom");
+                TestPinnedPosition(prefs, dpi, middle, area.Top + 195, 100, "top");
+                TestPinnedPosition(prefs, dpi, middle, area.Top + area.Height / 2 + 92, 100, "center");
+                TestPinnedPosition(prefs, dpi, area.Right - 200, area.Bottom - 24, 60, "low");
             } finally {
                 window.Close();
                 if (File.Exists(prefs)) File.Delete(prefs);

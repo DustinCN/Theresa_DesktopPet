@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace Theresa
@@ -21,8 +22,6 @@ namespace Theresa
         readonly Button reset;
         bool syncingZoom;
         public bool IsRing { get { return Content == arc; } }
-        public Point RingCenter { get; private set; }
-        public double RingPetHeight { get; private set; }
         public event Action RingChanged;
         public event Action<Mode> SelectMode;
         public event Action<int> ResizePet;
@@ -164,36 +163,49 @@ namespace Theresa
             pointer = mouse;
             workArea = area;
             if (fromTray) { PlacePanel(true); return; }
-            if (!IsRing) {
-                Content = arc;
-                ArrangeRing();
-            }
-            RefreshArc();
+            bool opening = !IsRing;
+            Content = arc;
+            RefreshArc(opening);
+            if (opening && RingChanged != null) RingChanged();
         }
 
-        void ArrangeRing()
+        public void RefreshArc(bool opening = false)
         {
-            var orbit = (Grid)arc.FindName("Orbit");
-            double radius = orbit.Width / 2;
-            Canvas.SetLeft(orbit, (arc.Width - orbit.Width) / 2);
-            Canvas.SetTop(orbit, (arc.Height - orbit.Height) / 2);
+            if (!IsRing) return;
+            workArea = companion.Area;
             var buttons = arc.Children.OfType<Button>().ToArray();
+            var layout = new MenuOrbit(companion, buttons.Length);
+            // Keep gravity on the left and settings on the right even
+            // when the menu opens underneath the pet.
+            if (layout.At(0).X > layout.At(buttons.Length - 1).X + .01) Array.Reverse(buttons);
+            var orbit = (Canvas)arc.FindName("Orbit");
+            Left = layout.Bounds.Left;
+            Top = layout.Bounds.Top;
+            arc.Width = orbit.Width = layout.Bounds.Width / layout.Scale;
+            arc.Height = orbit.Height = layout.Bounds.Height / layout.Scale;
+            arc.LayoutTransform = new ScaleTransform(layout.Scale, layout.Scale);
+            ((Path)arc.FindName("Track")).Data = layout.Track();
+            ((Path)arc.FindName("Jewels")).Data = layout.Jewels();
             for (int i = 0; i < buttons.Length; i++) {
                 var button = buttons[i];
-                // Clockwise from the left, with chat at twelve o'clock.
-                double angle = (i - 1) * 2 * Math.PI / buttons.Length;
-                double left = (arc.Width - button.Width) / 2 + radius * Math.Sin(angle);
-                double top = (arc.Height - button.Height) / 2 - radius * Math.Cos(angle);
+                Point p = layout.At(i);
+                double left = p.X - button.Width * layout.ButtonScale / 2;
+                double top = p.Y - button.Height * layout.ButtonScale / 2;
+                button.LayoutTransform = new ScaleTransform(layout.ButtonScale, layout.ButtonScale);
+                button.BeginAnimation(Canvas.LeftProperty, null);
+                button.BeginAnimation(Canvas.TopProperty, null);
                 Canvas.SetLeft(button, left);
                 Canvas.SetTop(button, top);
-                if (!SystemParameters.ClientAreaAnimation) continue;
-                var delay = TimeSpan.FromMilliseconds(i * 35);
+                if (!opening || !SystemParameters.ClientAreaAnimation) continue;
+                int order = layout.FullCircle ? (i + buttons.Length - 1) % buttons.Length : i;
+                var delay = TimeSpan.FromMilliseconds(order * 35);
                 button.Opacity = 0;
                 button.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1,
                     TimeSpan.FromMilliseconds(120)) { BeginTime = delay });
-                // Slide along the tangent, leaving the hover transform free.
-                button.BeginAnimation(Canvas.LeftProperty, Slide(left, 20 * Math.Cos(angle), delay));
-                button.BeginAnimation(Canvas.TopProperty, Slide(top, 20 * Math.Sin(angle), delay));
+                if (i == 0 && !layout.FullCircle) continue;
+                Vector delta = p - layout.At(i - .12);
+                button.BeginAnimation(Canvas.LeftProperty, Slide(left, delta.X, delay));
+                button.BeginAnimation(Canvas.TopProperty, Slide(top, delta.Y, delay));
             }
         }
 
@@ -203,21 +215,6 @@ namespace Theresa
                 BeginTime = delay, FillBehavior = FillBehavior.Stop,
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
             };
-        }
-
-        public void RefreshArc()
-        {
-            if (!IsRing) return;
-            var area = workArea = companion.Area;
-            double scale = Math.Min(companion.Zoom / 100.0,
-                Math.Min(area.Width / arc.Width, area.Height / arc.Height));
-            double width = arc.Width * scale, height = arc.Height * scale;
-            arc.LayoutTransform = new ScaleTransform(scale, scale);
-            Left = Companion.Limit(companion.X - width / 2, area.Left, area.Right - width);
-            Top = Companion.Limit(companion.Y - (companion.Height + height) / 2, area.Top, area.Bottom - height);
-            RingCenter = new Point(Left + width / 2, Top + height / 2);
-            RingPetHeight = Companion.BaseHeight * scale;
-            if (RingChanged != null) RingChanged();
         }
 
         void PlacePanel(bool fromTray)

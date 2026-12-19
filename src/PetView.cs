@@ -63,13 +63,13 @@ namespace Theresa
     {
         readonly Artwork art;
         public readonly Companion Pet;
-        double ringHeight;
-        public double RingHeight
+        bool menuOpen;
+        public bool MenuOpen
         {
-            get { return ringHeight; }
+            get { return menuOpen; }
             set {
-                if (value == ringHeight) return;
-                ringHeight = value;
+                if (value == menuOpen) return;
+                menuOpen = value;
                 InvalidateVisual();
             }
         }
@@ -128,11 +128,11 @@ namespace Theresa
 
         protected override void OnRender(DrawingContext dc)
         {
-            double h = RingHeight > 0 ? RingHeight : Pet.Height;
+            double h = Pet.Height;
             double scale = h / (Pet.Walking ? 405 : 490);
-            double x = AnchorX, y = AnchorY - (Pet.Height - h) / 2;
+            double x = AnchorX, y = AnchorY;
             int frame = (int)Pet.Frame;
-            double lift = RingHeight > 0 ? 0 : Pet.LiftHeight;
+            double lift = Pet.LiftHeight;
             if (Pet.Pose != ActionPose.Held && !Pet.Falling) {
                 dc.PushOpacity(1 - lift / h * 5);
                 dc.DrawEllipse(Ground, null, new Point(x, y - 1), h * (Pet.Asleep ? .48 : .36), h * .037);
@@ -147,7 +147,7 @@ namespace Theresa
             dc.Pop();
             dc.Pop();
 
-            if (RingHeight > 0) return;
+            if (MenuOpen) return;
             if (Pet.Pose == ActionPose.Pat) DrawHearts(dc, x, y, h);
             if (Pet.Asleep) DrawSleep(dc, x, y, h);
             if (Pet.Pose == ActionPose.Tumble && Pet.Age < .68) {

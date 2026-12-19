@@ -14,7 +14,7 @@ using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("特蕾西娅")]
 [assembly: AssemblyProduct("特蕾西娅 · 桌面陪伴")]
-[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.1.3.0")]
 
 namespace Theresa
 {
@@ -198,21 +198,15 @@ namespace Theresa
             view.SetSize();
             Width = view.Width;
             Height = view.Height;
-            if (menu != null && menu.IsRing) menu.RefreshArc();
-            else UpdatePosition();
+            UpdatePosition();
+            if (menu != null) menu.RefreshArc();
             view.InvalidateVisual();
         }
 
         void UpdatePosition()
         {
-            // Only the visual moves away from an edge. Gravity and saved
-            // coordinates continue to use the original point at her feet.
-            bool ring = menu != null && menu.IsRing;
-            view.RingHeight = ring ? menu.RingPetHeight : 0;
-            double x = ring ? menu.RingCenter.X : pet.X;
-            double y = ring ? menu.RingCenter.Y + pet.Height / 2 : pet.Y;
-            Left = Math.Round((x - view.AnchorX) * dpi) / dpi;
-            Top = Math.Round((y - view.AnchorY) * dpi) / dpi;
+            Left = Math.Round((pet.X - view.AnchorX) * dpi) / dpi;
+            Top = Math.Round((pet.Y - view.AnchorY) * dpi) / dpi;
         }
 
         void ResizePet(int zoom)
@@ -277,7 +271,7 @@ namespace Theresa
             if (disposed) return;
             if (menu == null) {
                 menu = new PetMenu(art, pet, Topmost, pass, IsVisible);
-                menu.RingChanged += UpdatePosition;
+                menu.RingChanged += delegate { view.MenuOpen = menu.IsRing; };
                 menu.ResizePet += ResizePet;
                 menu.SetPin += delegate(bool enabled) {
                     Topmost = enabled;
@@ -305,7 +299,7 @@ namespace Theresa
                 menu.Quit += Close;
                 menu.Closed += delegate {
                     menu = null;
-                    if (!disposed) UpdatePosition();
+                    view.MenuOpen = false;
                     SavePosition();
                 };
             }
