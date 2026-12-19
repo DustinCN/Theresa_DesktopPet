@@ -175,6 +175,9 @@
                 FontFamily="Segoe UI" FontWeight="SemiBold" Padding="7,6"/>
       </Grid>
       <CheckBox x:Name="Gravity" Content="重力模式" ToolTip="松手后落到任务栏上方"/>
+      <CheckBox x:Name="AutoStart" Content="开机自启动" ToolTip="登录当前 Windows 账号时自动启动桌宠"/>
+      <TextBlock x:Name="StartupError" Margin="8,1,8,5" FontSize="11" TextWrapping="Wrap"
+                 Foreground="#9D536C" Visibility="Collapsed"/>
       <CheckBox x:Name="Pin" Content="始终置顶"/>
       <CheckBox x:Name="Pass" Content="鼠标穿透" ToolTip="双击托盘图标可恢复交互"/>
       <TextBlock x:Name="Hint" Margin="8,1,0,5" FontSize="11" Foreground="#9D536C">双击托盘图标可恢复交互</TextBlock>

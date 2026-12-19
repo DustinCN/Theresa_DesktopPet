@@ -18,6 +18,8 @@ namespace Theresa
         readonly Companion companion;
         readonly Slider zoom;
         readonly Button reset;
+        bool? mirrored;
+        bool syncingZoom;
         public event Action<Mode> SelectMode;
         public event Action<int> ResizePet;
         public event Action<bool> SetPin, SetPass, SetGravity;
@@ -28,7 +30,8 @@ namespace Theresa
             return (T)panel.FindName(name);
         }
 
-        public PetMenu(Artwork artwork, Companion pet, bool pinned, bool pass, bool visible)
+        public PetMenu(Artwork artwork, Companion pet, bool pinned, bool pass, bool visible,
+                       StartupShortcut startup = null)
         {
             companion = pet;
             Title = "特蕾西娅 · 菜单";
@@ -76,9 +79,14 @@ namespace Theresa
             zoom.ValueChanged += delegate {
                 int value = (int)Math.Round(zoom.Value);
                 reset.Content = value + "%";
-                ResizePet(value);
+                if (!syncingZoom) ResizePet(value);
+            };
+            arc.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e) {
+                zoom.Value = companion.Zoom + Math.Sign(e.Delta) * 10;
+                e.Handled = true;
             };
             reset.Click += delegate { zoom.Value = 100; };
+            BindStartup(startup ?? new StartupShortcut());
 
             var pin = Find<CheckBox>("Pin");
             pin.IsChecked = pinned;
@@ -107,6 +115,30 @@ namespace Theresa
             };
         }
 
+        void BindStartup(StartupShortcut startup)
+        {
+            var toggle = Find<CheckBox>("AutoStart");
+            var error = Find<TextBlock>("StartupError");
+            try {
+                toggle.IsChecked = startup.Enabled;
+            } catch (Exception) {
+                toggle.IsEnabled = false;
+                error.Text = "无法读取启动项，请检查 Windows 启动文件夹。";
+                error.Visibility = Visibility.Visible;
+            }
+            toggle.Click += delegate {
+                bool enable = toggle.IsChecked == true;
+                try {
+                    startup.Enabled = enable;
+                    error.Visibility = Visibility.Collapsed;
+                } catch (Exception) {
+                    toggle.IsChecked = !enable;
+                    error.Text = "无法修改启动项，请检查启动文件夹权限或同名快捷方式。";
+                    error.Visibility = Visibility.Visible;
+                }
+            };
+        }
+
         void BindArc(string name, bool selected, Action action)
         {
             var button = (Button)arc.FindName(name);
@@ -116,7 +148,9 @@ namespace Theresa
 
         public void SyncZoom(int value)
         {
-            zoom.Value = value;
+            syncingZoom = true;
+            try { zoom.Value = value; }
+            finally { syncingZoom = false; }
             reset.Content = value + "%";
         }
 
@@ -126,8 +160,28 @@ namespace Theresa
             workArea = area;
             if (fromTray) { PlacePanel(true); return; }
             Content = arc;
+            RefreshArc();
+        }
+
+        public void RefreshArc()
+        {
+            if (Content != arc) return;
+            var area = workArea = companion.Area;
             double offset = companion.Radius * .86;
-            bool mirror = companion.X - offset - arc.Width < area.Left;
+            double spaceLeft = companion.X - offset - area.Left;
+            double spaceRight = area.Right - companion.X - offset;
+            // LayoutTransform scales the window and its clickable area together.
+            double room = Math.Max(spaceLeft, spaceRight);
+            double scale = Math.Min(companion.Zoom / 100.0, area.Height / arc.Height);
+            if (room > 0) scale = Math.Min(scale, room / arc.Width);
+            double width = arc.Width * scale, height = arc.Height * scale;
+            arc.LayoutTransform = new ScaleTransform(scale, scale);
+            bool mirror = spaceLeft < width - .001;
+            double x = mirror ? companion.X + offset : companion.X - offset - width;
+            Left = Companion.Limit(x, area.Left, area.Right - width);
+            Top = Companion.Limit(companion.Y - (companion.Height + height) / 2, area.Top, area.Bottom - height);
+            if (mirrored == mirror) return;
+            mirrored = mirror;
             ((Canvas)arc.FindName("Orbit")).RenderTransform = new ScaleTransform(mirror ? -1 : 1, 1);
             foreach (var child in arc.Children) {
                 var b = child as Button;
@@ -139,8 +193,6 @@ namespace Theresa
                     EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
                 });
             }
-            Left = mirror ? companion.X + offset : companion.X - offset - arc.Width;
-            Top = Companion.Limit(companion.Y - companion.Height / 2 - arc.Height / 2, area.Top, area.Bottom - arc.Height);
         }
 
         void PlacePanel(bool fromTray)

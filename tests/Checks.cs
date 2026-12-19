@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -127,6 +128,8 @@ namespace Theresa
             pet.SetZoom(100);
             TestFall(pet, view, area);
             TestChat(art, pet);
+            TestStartup(art, pet);
+            TestMenuFit(art);
             var menu = new PetMenu(art, pet, true, false, true);
             var panel = (FrameworkElement)menu.Content;
             Render(panel, "menu");
@@ -141,6 +144,58 @@ namespace Theresa
             menu.SelectMode += delegate(Mode m) { selected = m; };
             ((RadioButton)panel.FindName("Walk")).RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
             Check(selected == Mode.Walk, "menu mode binding");
+        }
+
+        static void TestStartup(Artwork art, Companion pet)
+        {
+            // Exercise real Windows shortcut I/O without touching the login folder.
+            string folder = Path.GetFullPath("build/startup-" + Guid.NewGuid().ToString("N"));
+            string target = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            var startup = new StartupShortcut(folder, target);
+            var menu = new PetMenu(art, pet, true, false, true, startup);
+            try {
+                var panel = (FrameworkElement)menu.Content;
+                var toggle = (CheckBox)panel.FindName("AutoStart");
+                Check(toggle.IsChecked == false && !Directory.Exists(folder), "startup is opt-in");
+                toggle.IsChecked = true;
+                toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Check(toggle.IsChecked == true && startup.Enabled &&
+                    string.Equals(startup.ReadTarget(), target, StringComparison.OrdinalIgnoreCase), "shortcut targets current executable");
+                menu.Close();
+                menu = new PetMenu(art, pet, true, false, true, startup);
+                panel = (FrameworkElement)menu.Content;
+                toggle = (CheckBox)panel.FindName("AutoStart");
+                Check(toggle.IsChecked == true, "startup toggle survives reopening settings");
+                toggle.IsChecked = false;
+                toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Check(!File.Exists(startup.LinkPath) && !startup.Enabled, "turning startup off removes the shortcut");
+                File.WriteAllText(startup.LinkPath, "unrelated file");
+                toggle.IsChecked = true;
+                toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Check(toggle.IsChecked == false && File.ReadAllText(startup.LinkPath) == "unrelated file" &&
+                    ((TextBlock)panel.FindName("StartupError")).Visibility == Visibility.Visible, "preserve conflicting startup file");
+            } finally {
+                menu.Close();
+                if (File.Exists(startup.LinkPath)) File.Delete(startup.LinkPath);
+                if (Directory.Exists(folder)) Directory.Delete(folder);
+            }
+        }
+
+        static void TestMenuFit(Artwork art)
+        {
+            var area = new Rect(-640, 100, 640, 440);
+            var pet = new Companion(area, Companion.MaxZoom);
+            var menu = new PetMenu(art, pet, true, false, true);
+            foreach (double x in new double[] { area.Left, area.Left + area.Width / 2, area.Right }) {
+                pet.MoveTo(x, area.Bottom, area);
+                menu.Place(new Point(pet.X, pet.Y), area, false);
+                var arc = (Canvas)menu.Content;
+                arc.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Check(menu.Left >= area.Left && menu.Top >= area.Top &&
+                    menu.Left + arc.DesiredSize.Width <= area.Right + .01 &&
+                    menu.Top + arc.DesiredSize.Height <= area.Bottom + .01, "arc fits narrow monitor at x=" + x);
+            }
+            menu.Close();
         }
 
         static void TestFall(Companion pet, PetView view, Rect area)
@@ -278,6 +333,34 @@ namespace Theresa
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
 
+        static void CheckLiveZoom(DesktopPet window, PetMenu menu, PetView view)
+        {
+            var arc = (Canvas)menu.Content;
+            var button = (Button)arc.FindName("Chat");
+            foreach (int percent in new[] { 60, 160, 100 }) {
+                while (view.Pet.Zoom != percent) {
+                    int old = view.Pet.Zoom;
+                    var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, percent > old ? 120 : -120);
+                    if (percent == 160) {
+                        wheel.RoutedEvent = Mouse.PreviewMouseWheelEvent;
+                        button.RaiseEvent(wheel);
+                    } else {
+                        wheel.RoutedEvent = Mouse.MouseWheelEvent;
+                        window.RaiseEvent(wheel);
+                    }
+                    if (old == view.Pet.Zoom) throw new Exception("wheel did not change size");
+                }
+                Wait(150);
+                double scale = percent / 100.0;
+                Check(Math.Abs(menu.ActualHeight - arc.Height * scale) < 1 &&
+                    Math.Abs(menu.ActualWidth - arc.Width * scale) < 1, "live arc size at " + percent + "%");
+                Point center = button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2));
+                Check(WindowFromPoint(new System.Drawing.Point((int)center.X, (int)center.Y)) ==
+                    new WindowInteropHelper(menu).Handle, "scaled button receives clicks at " + percent + "%");
+                if (percent != 100) Render(arc, "arc-" + percent);
+            }
+        }
+
         static void Wait(int milliseconds)
         {
             var frame = new DispatcherFrame();
@@ -310,6 +393,7 @@ namespace Theresa
                 Check(menu.IsVisible && menu.Top + menu.ActualHeight <= view.Pet.Area.Bottom + 1 &&
                     menu.Left + menu.ActualWidth < view.Pet.X, "left arc stays on screen");
                 var arc = (FrameworkElement)menu.Content;
+                CheckLiveZoom(window, menu, view);
                 Render(arc, "arc");
                 ((Button)arc.FindName("Chat")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Wait(150);

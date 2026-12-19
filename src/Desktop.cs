@@ -14,7 +14,7 @@ using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("特蕾西娅")]
 [assembly: AssemblyProduct("特蕾西娅 · 桌面陪伴")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
 
 namespace Theresa
 {
@@ -90,7 +90,6 @@ namespace Theresa
             MouseWheel += delegate(object sender, MouseWheelEventArgs e) {
                 if (pressed || e.Delta == 0) return;
                 ResizePet(pet.Zoom + Math.Sign(e.Delta) * 10);
-                if (menu != null) menu.SyncZoom(pet.Zoom);
             };
             timer.Tick += Tick;
             Closed += Cleanup;
@@ -195,6 +194,7 @@ namespace Theresa
             Width = view.Width;
             Height = view.Height;
             UpdatePosition();
+            if (menu != null) menu.RefreshArc();
             view.InvalidateVisual();
         }
 
@@ -207,6 +207,7 @@ namespace Theresa
         void ResizePet(int zoom)
         {
             pet.SetZoom(zoom);
+            if (menu != null) menu.SyncZoom(pet.Zoom);
             SyncWindow();
             dirty = true;
         }
