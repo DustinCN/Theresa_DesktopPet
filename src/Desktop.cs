@@ -14,7 +14,7 @@ using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("特蕾西娅")]
 [assembly: AssemblyProduct("特蕾西娅 · 桌面陪伴")]
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
 
 namespace Theresa
 {
@@ -86,7 +86,11 @@ namespace Theresa
             MouseMove += Drag;
             MouseLeftButtonUp += Release;
             LostMouseCapture += delegate { if (pressed) FinishDrag(); };
-            MouseRightButtonUp += delegate { if (!pressed) ShowMenu(false); };
+            MouseRightButtonUp += delegate {
+                if (pressed) return;
+                if (menu != null && menu.IsRing) menu.Close();
+                else ShowMenu(false);
+            };
             MouseWheel += delegate(object sender, MouseWheelEventArgs e) {
                 if (pressed || e.Delta == 0) return;
                 ResizePet(pet.Zoom + Math.Sign(e.Delta) * 10);
@@ -175,6 +179,7 @@ namespace Theresa
             double now = clock.Elapsed.TotalSeconds;
             double dt = now - last;
             last = now;
+            if (pet.Falling && menu != null && menu.IsRing) return;
             double before = pet.X, beforeY = pet.Y;
             pet.Advance(dt, pressed || menu != null || IsMouseOver || (chat != null && chat.IsVisible));
             if (before != pet.X || beforeY != pet.Y) {
@@ -193,15 +198,21 @@ namespace Theresa
             view.SetSize();
             Width = view.Width;
             Height = view.Height;
-            UpdatePosition();
-            if (menu != null) menu.RefreshArc();
+            if (menu != null && menu.IsRing) menu.RefreshArc();
+            else UpdatePosition();
             view.InvalidateVisual();
         }
 
         void UpdatePosition()
         {
-            Left = Math.Round((pet.X - view.AnchorX) * dpi) / dpi;
-            Top = Math.Round((pet.Y - view.AnchorY) * dpi) / dpi;
+            // Only the visual moves away from an edge. Gravity and saved
+            // coordinates continue to use the original point at her feet.
+            bool ring = menu != null && menu.IsRing;
+            view.RingHeight = ring ? menu.RingPetHeight : 0;
+            double x = ring ? menu.RingCenter.X : pet.X;
+            double y = ring ? menu.RingCenter.Y + pet.Height / 2 : pet.Y;
+            Left = Math.Round((x - view.AnchorX) * dpi) / dpi;
+            Top = Math.Round((y - view.AnchorY) * dpi) / dpi;
         }
 
         void ResizePet(int zoom)
@@ -266,6 +277,7 @@ namespace Theresa
             if (disposed) return;
             if (menu == null) {
                 menu = new PetMenu(art, pet, Topmost, pass, IsVisible);
+                menu.RingChanged += UpdatePosition;
                 menu.ResizePet += ResizePet;
                 menu.SetPin += delegate(bool enabled) {
                     Topmost = enabled;
@@ -291,7 +303,11 @@ namespace Theresa
                     else Restore();
                 };
                 menu.Quit += Close;
-                menu.Closed += delegate { menu = null; SavePosition(); };
+                menu.Closed += delegate {
+                    menu = null;
+                    if (!disposed) UpdatePosition();
+                    SavePosition();
+                };
             }
             Point mouse = Pointer();
             menu.Place(mouse, fromTray ? AreaAt(mouse) : pet.Area, fromTray);

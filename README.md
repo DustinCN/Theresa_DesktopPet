@@ -5,8 +5,8 @@
 **[下载 Windows 版](https://github.com/DustinCN/Theresa_DesktopPet/releases/latest/download/Theresa_DesktopPet.exe)**　·　[版本说明](https://github.com/DustinCN/Theresa_DesktopPet/releases/latest)
 
 <p align="center">
-  <img src="assets/arc-preview.png" width="124" alt="散步、休息、聊天、重力、设置五个圆形按钮">
-  <img src="assets/landing-preview.png" width="386" alt="从高处摔坐后晕乎乎的特蕾西娅">
+  <img src="assets/arc-preview.png" width="284" alt="环绕特蕾西娅的五个圆形按钮">
+  <img src="assets/landing-preview.png" width="268" alt="从高处摔坐后晕乎乎的特蕾西娅">
   <img src="assets/chat-preview.png" width="246" alt="和特蕾西娅聊聊巴别塔的白花">
 </p>
 
@@ -14,7 +14,9 @@
 
 下载 **Theresa_DesktopPet.exe**，双击即可运行。首次启动时，她会在主屏幕右下角向你挥手。无需安装，默认离线运行，开机自启动默认关闭。更新前请先从系统托盘退出旧版。
 
-右键点她，圆弧菜单会在左侧展开。靠近屏幕左边缘时，菜单会自动换到右侧。打开[设置面板](assets/settings-preview.png)可以调整大小、开机自启动、置顶和鼠标穿透，也可以隐藏或退出。
+右键点她，五个按钮会从左侧开始顺时针展开，围成一圈。正上方是「聊天」，右下角是[设置](assets/settings-preview.png)。再右键点她或按 Esc 就能收起菜单。
+
+靠近屏幕边缘或任务栏时，她会暂时往屏幕内侧挪，让所有按钮都能点到。收起菜单后她会回到原位。如果在下落途中打开菜单，她会悬停，收起后继续下落。
 
 ## 互动方式
 
@@ -23,7 +25,7 @@
 | 点一下头发或脸 | 摸摸头。她会举起小拳头、吐舌头，还会冒出爱心。点击时不会弹起 |
 | 点一下衣服或鞋子 | 和她说句话 |
 | 按住左键拖动 | 把她放到喜欢的位置，也可以跨显示器拖动。散步中拖动会让她停下 |
-| 在她身上或圆弧按钮上滚动滚轮 | 大小可调至 60%～160%，圆弧菜单同步缩放。空间不足时会限制菜单大小。点设置里的百分比可恢复 100% |
+| 在她身上或环形菜单的按钮上滚动滚轮 | 大小可调至 60%～160%，菜单同步缩放。屏幕放不下整圈时，菜单和角色会一起临时缩小。点设置里的百分比可恢复 100% |
 | 右键 → 设置 → 开机自启动 | 开启后，每次登录当前 Windows 账号时自动运行桌宠。关掉开关即可取消 |
 | 右键 → 重力 | 默认关闭。打开后松手会加速下落，落到当前屏幕工作区的底边。低处轻落，高处会摔坐、揉头、起身。下落时按住她可以接住 |
 | 右键 → 散步 | 以 8 帧小步循环沿屏幕走动。再次点击「停下」回到陪伴模式 |

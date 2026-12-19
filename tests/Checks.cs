@@ -186,15 +186,25 @@ namespace Theresa
             var area = new Rect(-640, 100, 640, 440);
             var pet = new Companion(area, Companion.MaxZoom);
             var menu = new PetMenu(art, pet, true, false, true);
-            foreach (double x in new double[] { area.Left, area.Left + area.Width / 2, area.Right }) {
-                pet.MoveTo(x, area.Bottom, area);
+            foreach (double x in new double[] { area.Left, area.Left + area.Width / 2, area.Right })
+            foreach (double y in new double[] { area.Top, area.Bottom }) {
+                pet.MoveTo(x, y, area);
+                var feet = new Point(pet.X, pet.Y);
                 menu.Place(new Point(pet.X, pet.Y), area, false);
                 var arc = (Canvas)menu.Content;
                 arc.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 Check(menu.Left >= area.Left && menu.Top >= area.Top &&
                     menu.Left + arc.DesiredSize.Width <= area.Right + .01 &&
-                    menu.Top + arc.DesiredSize.Height <= area.Bottom + .01, "arc fits narrow monitor at x=" + x);
+                    menu.Top + arc.DesiredSize.Height <= area.Bottom + .01 &&
+                    Math.Abs(menu.RingPetHeight / Companion.BaseHeight - arc.DesiredSize.Width / arc.Width) < .001 &&
+                    pet.Zoom == Companion.MaxZoom && feet == new Point(pet.X, pet.Y),
+                    "ring and pet fit narrow monitor at " + x + "," + y + " without changing preferences");
             }
+            area = new Rect(-1920, 0, 1920, 1080);
+            pet.MoveTo(-1000, 700, area);
+            menu.Place(new Point(pet.X, pet.Y), area, false);
+            Check((menu.RingCenter - new Point(pet.X, pet.Y - pet.Height / 2)).Length < .01,
+                "pet stays in place when there is room around her");
             menu.Close();
         }
 
@@ -267,11 +277,6 @@ namespace Theresa
             Render(ui, "install");
             Check(LocalModel.Installed || ((Border)ui.FindName("InstallPanel")).Visibility == Visibility.Visible, "explicit AI opt-in");
             chat.Close();
-            pet.MoveTo(1, 0, pet.Area);
-            var edgeMenu = new PetMenu(art, pet, true, false, true);
-            edgeMenu.Place(new Point(0, 0), pet.Area, false);
-            Check(edgeMenu.Left > pet.X && edgeMenu.Top >= pet.Area.Top, "mirror when left edge is blocked");
-            edgeMenu.Close();
         }
 
         sealed class LocalFixture : HttpMessageHandler
@@ -322,9 +327,19 @@ namespace Theresa
             element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             element.Arrange(new Rect(element.DesiredSize));
             element.UpdateLayout();
-            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.DesiredSize.Width * 1.5),
-                (int)Math.Ceiling(element.DesiredSize.Height * 1.5), 144, 144, PixelFormats.Pbgra32);
+            SavePreview(Capture(element, element.DesiredSize), file);
+        }
+
+        static RenderTargetBitmap Capture(Visual element, Size size)
+        {
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width * 1.5),
+                (int)Math.Ceiling(size.Height * 1.5), 144, 144, PixelFormats.Pbgra32);
             bitmap.Render(element);
+            return bitmap;
+        }
+
+        static void SavePreview(BitmapSource bitmap, string file)
+        {
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(bitmap));
             using (Stream s = File.Create("build/" + file + ".png")) png.Save(s);
@@ -332,6 +347,39 @@ namespace Theresa
 
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+
+        static void RenderRing(DesktopPet window, PetMenu menu, PetView view, string file)
+        {
+            var size = new Size(menu.ActualWidth, menu.ActualHeight);
+            var preview = new DrawingVisual();
+            using (DrawingContext dc = preview.RenderOpen()) {
+                var pet = Capture(view, view.RenderSize);
+                dc.DrawImage(pet, new Rect(window.Left - menu.Left, window.Top - menu.Top, pet.Width, pet.Height));
+                dc.DrawImage(Capture((Canvas)menu.Content, size), new Rect(size));
+            }
+            SavePreview(Capture(preview, size), file);
+        }
+
+        static void CheckRing(DesktopPet window, PetMenu menu, PetView view)
+        {
+            var arc = (Canvas)menu.Content;
+            var center = arc.PointToScreen(new Point(arc.Width / 2, arc.Height / 2));
+            var sprite = view.PointToScreen(new Point(view.AnchorX, view.AnchorY - view.Pet.Height / 2));
+            Check((sprite - center).Length < 2 && WindowFromPoint(new System.Drawing.Point((int)center.X, (int)center.Y)) ==
+                new WindowInteropHelper(window).Handle, "pet centered and clickable at " + view.Pet.Zoom + "%");
+            double radius = 0;
+            string[] names = { "Chat", "ArcSleep", "More", "ArcGravity", "ArcWalk" };
+            for (int i = 0; i < names.Length; i++) {
+                var button = (Button)arc.FindName(names[i]);
+                Point pt = button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2));
+                if (i == 0) radius = (pt - center).Length;
+                double angle = i * Math.PI * 2 / names.Length;
+                Vector expected = new Vector(Math.Sin(angle), -Math.Cos(angle)) * radius;
+                Check((pt - center - expected).Length < 2 &&
+                    WindowFromPoint(new System.Drawing.Point((int)pt.X, (int)pt.Y)) == new WindowInteropHelper(menu).Handle,
+                    names[i] + " evenly spaced and clickable at " + view.Pet.Zoom + "%");
+            }
+        }
 
         static void CheckLiveZoom(DesktopPet window, PetMenu menu, PetView view)
         {
@@ -351,13 +399,14 @@ namespace Theresa
                     if (old == view.Pet.Zoom) throw new Exception("wheel did not change size");
                 }
                 Wait(150);
-                double scale = percent / 100.0;
+                var area = view.Pet.Area;
+                double scale = Math.Min(percent / 100.0, Math.Min(area.Width / arc.Width, area.Height / arc.Height));
                 Check(Math.Abs(menu.ActualHeight - arc.Height * scale) < 1 &&
-                    Math.Abs(menu.ActualWidth - arc.Width * scale) < 1, "live arc size at " + percent + "%");
-                Point center = button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2));
-                Check(WindowFromPoint(new System.Drawing.Point((int)center.X, (int)center.Y)) ==
-                    new WindowInteropHelper(menu).Handle, "scaled button receives clicks at " + percent + "%");
-                if (percent != 100) Render(arc, "arc-" + percent);
+                    Math.Abs(menu.ActualWidth - arc.Width * scale) < 1 &&
+                    menu.Left + menu.ActualWidth <= area.Right + 1 && menu.Top + menu.ActualHeight <= area.Bottom + 1,
+                    "live ring size and bounds at " + percent + "%");
+                CheckRing(window, menu, view);
+                RenderRing(window, menu, view, percent == 100 ? "arc" : "arc-" + percent);
             }
         }
 
@@ -387,18 +436,28 @@ namespace Theresa
                 pt.X -= (int)(view.Pet.Height * .60 * VisualTreeHelper.GetDpi(window).DpiScaleX);
                 Check(WindowFromPoint(pt) != handle, "native transparent area click-through");
 
+                var feet = new Point(view.Pet.X, view.Pet.Y);
+                var origin = new Point(window.Left, window.Top);
                 window.ShowMenu(false);
-                Wait(230);
+                Wait(420);
                 var menu = Application.Current.Windows.OfType<PetMenu>().Single();
                 Check(menu.IsVisible && menu.Top + menu.ActualHeight <= view.Pet.Area.Bottom + 1 &&
-                    menu.Left + menu.ActualWidth < view.Pet.X, "left arc stays on screen");
+                    menu.Left + menu.ActualWidth <= view.Pet.Area.Right + 1 &&
+                    feet == new Point(view.Pet.X, view.Pet.Y), "opening the ring preserves desktop position");
+                CheckRing(window, menu, view);
+                menu.Close();
+                Wait(80);
+                Check(view.RingHeight == 0 && (new Point(window.Left, window.Top) - origin).Length < 1,
+                    "closing ring restores the visible pet");
+                window.ShowMenu(false);
+                Wait(420);
+                menu = Application.Current.Windows.OfType<PetMenu>().Single();
                 var arc = (FrameworkElement)menu.Content;
                 CheckLiveZoom(window, menu, view);
-                Render(arc, "arc");
                 ((Button)arc.FindName("Chat")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Wait(150);
                 var chat = Application.Current.Windows.OfType<ChatWindow>().Single();
-                Check(chat.IsVisible && chat.Left + chat.Width <= view.Pet.X, "open chat from arc");
+                Check(chat.IsVisible && chat.Left + chat.Width <= view.Pet.X && view.RingHeight == 0, "open chat from ring");
                 ((Button)((FrameworkElement)chat.Content).FindName("Tired")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 chat.Close();
                 Wait(100);
@@ -408,12 +467,27 @@ namespace Theresa
                 arc = (FrameworkElement)menu.Content;
                 ((Button)arc.FindName("ArcGravity")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(view.Pet.Gravity, "gravity button");
+                view.Pet.MoveTo(view.Pet.X, view.Pet.Area.Top + view.Pet.Height + 20, view.Pet.Area);
+                view.Pet.SetGravity(true);
+                double airborneY = view.Pet.Y;
+                window.ShowMenu(false);
+                Wait(200);
+                Check(view.Pet.Falling && view.Pet.Y == airborneY, "opening ring pauses a fall");
+                window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right) {
+                    RoutedEvent = UIElement.MouseRightButtonUpEvent
+                });
+                Wait(100);
+                Check(view.RingHeight == 0 && view.Pet.Y > airborneY, "right-clicking again dismisses ring and resumes fall");
+                Wait(1100);
+                Check(view.Pet.Y == view.Pet.Floor, "resumed fall reaches the taskbar");
                 window.ShowMenu(false);
                 Wait(200);
                 menu = Application.Current.Windows.OfType<PetMenu>().Single();
                 arc = (FrameworkElement)menu.Content;
                 ((Button)arc.FindName("More")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Wait(80);
+                Check(view.RingHeight == 0 && Math.Abs(window.Top + view.AnchorY - view.Pet.Floor) < 1,
+                    "opening settings restores the pet above the taskbar");
                 var panel = (FrameworkElement)menu.Content;
                 var pass = (CheckBox)panel.FindName("Pass");
                 pass.IsChecked = true;
